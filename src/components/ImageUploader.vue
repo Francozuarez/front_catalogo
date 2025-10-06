@@ -127,272 +127,278 @@
         </div>
       </div>
 
-    </div>
+    </div>  
+    <div ref="dropzoneEl" class="dropzone"></div>
+    <button @click="guardarDatos">Guardar</button>
   </div>
+
+
 </template>
 
-<script>
+<script lang="ts" setup>
+import { ref, onMounted } from "vue";
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
 import axios from "axios";
 
-export default {
-  name: "ImageUploader",
-  data() {
-    return {
-      images: [],
-      dropzone: null,
-      exportType: 'default'
-    };
-  },
-  mounted() {
-    if (window.Dropzone) {
-      window.Dropzone.autoDiscover = false;
+declare const toastr: any;
 
-      this.dropzone = new window.Dropzone(this.$refs.dropzoneEl, {
-        url: "#",
-        autoProcessQueue: false,
-        maxFilesize: 1,
-        acceptedFiles: "image/*",
-        addRemoveLinks: true,
-        dictDefaultMessage: `
-          <div style="font-size: 1.25rem; font-weight: 600; text-align: center; margin-bottom: 0.25rem;">
-            Selecciona imágenes o arrástralas aquí
-          </div>
-          <div style="font-size: 0.85rem; color: #6c757d; text-align: center;">
-            Se pueden seleccionar varias imágenes (hasta 1 MB cada una)
-          </div>
-        `,
-        dictFallbackMessage: `
-          <div style="font-size: 1.25rem; font-weight: 600; text-align: center; margin-bottom: 0.25rem;">
-            Tu navegador no soporta la carga de archivos mediante arrastrar y soltar
-          </div>
-        `,
-        dictFileTooBig: "El archivo es demasiado grande ({{filesize}} MB). Tamaño máximo: {{maxFilesize}} MB.",
-        dictInvalidFileType: "No puedes subir archivos de este tipo.",
-        dictRemoveFile: "Eliminar",
-        dictMaxFilesExceeded: "No puedes subir más archivos.",
-        init: function () {
-          this.on("addedfile", (file) => {
-            file._uid = Date.now().toString() + Math.random().toString(36).substr(2, 9);
+interface ImageItem {
+  uid: string;
+  file: File;
+  preview: string;
+  descripcion: string;
+  precio: number | null;
+  _dataUrl?: string;
+  _width?: number;
+  _height?: number;
+}
 
-            if (file.size > this.options.maxFilesize * 1024 * 1024) {
-              toastr.warning(`El archivo "${file.name}" es demasiado grande. Máximo 1 MB.`);
-              this.removeFile(file);
-              return;
-            }
+// refs
+const images = ref<ImageItem[]>([]);
+const dropzone = ref<any>(null);
+const exportType = ref<'default' | 'iluminacion'>('default');
+const dropzoneEl = ref<HTMLElement | null>(null);
 
-            if (!file.type.startsWith("image/")) {
-              toastr.warning(`El archivo "${file.name}" no es una imagen válida.`);
-              this.removeFile(file);
-              return;
-            }
+declare global {
+  interface Window {
+    Dropzone: any;
+  }
+}
 
-            const reader = new FileReader();
-            reader.onload = (e) => {
-              const img = new Image();
-              img.src = e.target.result;
+// Dropzone setup
+onMounted(() => {
+  if (window.Dropzone) {
+    window.Dropzone.autoDiscover = false;
 
-              img.onload = () => {
-                // === Crear canvas para comprimir ===
-                const canvas = document.createElement("canvas");
-                const ctx = canvas.getContext("2d");
+    dropzone.value = new window.Dropzone(dropzoneEl.value!, {
+      url: "#",
+      autoProcessQueue: false,
+      maxFilesize: 1,
+      acceptedFiles: "image/*",
+      addRemoveLinks: true,
+      dictDefaultMessage: `
+        <div style="font-size: 1.25rem; font-weight: 600; text-align: center; margin-bottom: 0.25rem;">
+          Selecciona imágenes o arrástralas aquí
+        </div>
+        <div style="font-size: 0.85rem; color: #6c757d; text-align: center;">
+          Se pueden seleccionar varias imágenes (hasta 1 MB cada una)
+        </div>
+      `,
+      dictFallbackMessage: `
+        <div style="font-size: 1.25rem; font-weight: 600; text-align: center; margin-bottom: 0.25rem;">
+          Tu navegador no soporta la carga de archivos mediante arrastrar y soltar
+        </div>
+      `,
+      dictFileTooBig: "El archivo es demasiado grande ({{filesize}} MB). Tamaño máximo: {{maxFilesize}} MB.",
+      dictInvalidFileType: "No puedes subir archivos de este tipo.",
+      dictRemoveFile: "Eliminar",
+      dictMaxFilesExceeded: "No puedes subir más archivos.",
+      init: function () {
+        this.on("addedfile", (file: any) => {
+          file._uid = Date.now().toString() + Math.random().toString(36).substr(2, 9);
 
-                const MAX_WIDTH = 800;
-                const MAX_HEIGHT = 800;
+          if (file.size > this.options.maxFilesize * 1024 * 1024) {
+            toastr.warning(`El archivo "${file.name}" es demasiado grande. Máximo 1 MB.`);
+            this.removeFile(file);
+            return;
+          }
 
-                let width = img.width;
-                let height = img.height;
+          if (!file.type.startsWith("image/")) {
+            toastr.warning(`El archivo "${file.name}" no es una imagen válida.`);
+            this.removeFile(file);
+            return;
+          }
 
-                // mantener proporción
-                if (width > height) {
-                  if (width > MAX_WIDTH) {
-                    height *= MAX_WIDTH / width;
-                    width = MAX_WIDTH;
-                  }
-                } else {
-                  if (height > MAX_HEIGHT) {
-                    width *= MAX_HEIGHT / height;
-                    height = MAX_HEIGHT;
-                  }
+          const reader = new FileReader();
+          reader.onload = (e) => {
+            const img = new Image();
+            img.src = e.target!.result as string;
+
+            img.onload = () => {
+              const canvas = document.createElement("canvas");
+              const ctx = canvas.getContext("2d")!;
+
+              const MAX_WIDTH = 800;
+              const MAX_HEIGHT = 800;
+
+              let width = img.width;
+              let height = img.height;
+
+              if (width > height) {
+                if (width > MAX_WIDTH) {
+                  height *= MAX_WIDTH / width;
+                  width = MAX_WIDTH;
                 }
+              } else {
+                if (height > MAX_HEIGHT) {
+                  width *= MAX_HEIGHT / height;
+                  height = MAX_HEIGHT;
+                }
+              }
 
-                canvas.width = width;
-                canvas.height = height;
+              canvas.width = width;
+              canvas.height = height;
+              ctx.drawImage(img, 0, 0, width, height);
 
-                ctx.drawImage(img, 0, 0, width, height);
+              const compressedDataUrl = canvas.toDataURL("image/jpeg", 0.7);
 
-                // Exportar como JPEG comprimido
-                const compressedDataUrl = canvas.toDataURL("image/jpeg", 0.7);
-
-                window.vmUploader.images.push({
-                  uid: file._uid,
-                  file,
-                  preview: compressedDataUrl, // guardamos comprimido
-                  descripcion: "",
-                  precio: null,
-                });
-              };
+              images.value.push({
+                uid: file._uid,
+                file,
+                preview: compressedDataUrl,
+                descripcion: "",
+                precio: null,
+              });
             };
-            reader.readAsDataURL(file);
-          });
+          };
+          reader.readAsDataURL(file);
+        });
 
-          this.on("removedfile", (file) => {
-            window.vmUploader.images = window.vmUploader.images.filter(i => i.uid !== file._uid);
-          });
+        this.on("removedfile", (file: any) => {
+          images.value = images.value.filter(i => i.uid !== file._uid);
+        });
+      }
+    });
+  }
+});
+
+// Métodos
+async function guardarDatos() {
+  if (images.value.length === 0) {
+    toastr.warning("No hay imágenes para guardar");
+    return;
+  }
+
+  try {
+    const payload = images.value.map(img => ({
+      descripcion: img.descripcion,
+      precio: img.precio,
+      preview: img.preview
+    }));
+
+    const response = await axios.post("http://localhost:8000/api/guardar-imagenes", { images: payload });
+
+    toastr.success("Datos guardados correctamente ✅");
+    console.log("Respuesta del servidor:", response.data);
+  } catch (error) {
+    toastr.error("Error al guardar los datos ❌");
+    console.error(error);
+  }
+}
+
+function removeImageByUid(uid: string) {
+  if (dropzone.value) {
+    const dzFile = dropzone.value.files.find((f: any) => f._uid === uid);
+    if (dzFile) dropzone.value.removeFile(dzFile);
+  }
+  images.value = images.value.filter(i => i.uid !== uid);
+}
+
+function exportPDF(tipo: 'default' | 'iluminacion') {
+  if (images.value.length === 0) return;
+
+  const doc = new jsPDF();
+  const today = new Date();
+  const fecha = today.toLocaleDateString();
+
+  if (tipo === 'default') {
+    const tableData = images.value.map(img => ["", img.descripcion, img.precio]);
+
+    const promises = images.value.map(img => {
+      return new Promise<void>(resolve => {
+        const image = new Image();
+        image.src = img.preview;
+        image.onload = () => {
+          img._dataUrl = img.preview;
+          img._width = 30;
+          img._height = 30;
+          resolve();
+        };
+      });
+    });
+
+    Promise.all(promises).then(() => {
+      autoTable(doc, {
+        head: [["Imagen", "Descripción", "Precio"]],
+        body: tableData,
+        startY: 20,
+        styles: { cellPadding: 5, minCellHeight: 35, fontSize: 10 },
+        headStyles: {
+          fillColor: [198, 239, 206],
+          textColor: 0,
+          fontStyle: 'bold',
+          halign: 'center',
+          valign: 'middle',
+        },
+        didDrawCell: data => {
+          if (data.column.index === 0 && data.cell.section === "body") {
+            const img = images.value[data.row.index];
+            const cellWidth = data.cell.width;
+            const cellHeight = data.cell.height;
+            const x = data.cell.x + (cellWidth - img._width!) / 2;
+            const y = data.cell.y + (cellHeight - img._height!) / 2;
+            doc.addImage(img._dataUrl!, "JPEG", x, y, img._width!, img._height!);
+          }
+        },
+      });
+      doc.save("Catalogo " + fecha + ".pdf");
+    });
+
+  } else if (tipo === 'iluminacion') {
+    let yOffset = 30;
+
+    const titulo = "Catálogo Iluminación";
+    doc.setFontSize(18);
+    doc.setFont("helvetica", "bold");
+    doc.text(titulo, doc.internal.pageSize.width / 2, 20, { align: "center" });
+    doc.setLineWidth(0.5);
+    doc.line(20, 25, doc.internal.pageSize.width - 20, 25);
+
+    const promises = images.value.map(img => {
+      return new Promise<void>(resolve => {
+        const image = new Image();
+        image.src = img.preview;
+        image.onload = () => {
+          img._dataUrl = img.preview;
+          img._width = 70;
+          img._height = 70;
+          resolve();
+        };
+      });
+    });
+
+    Promise.all(promises).then(() => {
+      images.value.forEach((img, index) => {
+        const imgX = index % 2 === 0 ? 20 : 100;
+        const textX = index % 2 === 0 ? 100 : 20;
+        const shadowOffset = 2;
+
+        doc.setDrawColor(200);
+        doc.setFillColor('240');
+        doc.rect(imgX + shadowOffset, yOffset + shadowOffset, img._width!, img._height!, "F");
+
+        doc.addImage(img._dataUrl!, "JPEG", imgX, yOffset, img._width!, img._height!);
+
+        doc.setFontSize(12);
+        doc.setFont("helvetica", "normal");
+        const maxWidth = 80;
+        const textLines = doc.splitTextToSize(img.descripcion, maxWidth);
+        doc.text(textLines, textX, yOffset + 10);
+
+        yOffset += 90;
+        if (yOffset + 80 > doc.internal.pageSize.height) {
+          doc.addPage();
+          yOffset = 30;
         }
       });
 
-      window.vmUploader = this;
-    }
-  },
-  methods: {
-
-    async guardarDatos() {
-      if (this.images.length === 0) {
-        toastr.warning("No hay imágenes para guardar");
-        return;
-      }
-
-      try {
-        const payload = this.images.map(img => ({
-          descripcion: img.descripcion,
-          precio: img.precio,
-          preview: img.preview
-        }));
-
-        const response = await axios.post("http://localhost:8000/api/guardar-imagenes", {
-          images: payload
-        });
-
-        toastr.success("Datos guardados correctamente ✅");
-        console.log("Respuesta del servidor:", response.data);
-      } catch (error) {
-        toastr.error("Error al guardar los datos ❌");
-        console.error(error);
-      }
-    },
-    removeImageByUid(uid) {
-
-      if (this.dropzone) {
-        const dzFile = this.dropzone.files.find(f => f._uid === uid);
-        if (dzFile) this.dropzone.removeFile(dzFile);
-      }
-
-      this.images = this.images.filter(i => i.uid !== uid);
-    },
-    exportPDF(tipo) {
-      if (this.images.length === 0) return;
-
-      const doc = new jsPDF();
-      const today = new Date();
-      const fecha = today.toLocaleDateString();
-
-      if (tipo === 'default') {
-        // === PDF Default (igual que tu código actual) ===
-        const tableData = this.images.map(img => ["", img.descripcion, img.precio]);
-
-        const promises = this.images.map(img => {
-          return new Promise(resolve => {
-            const image = new Image();
-            image.src = img.preview;
-            image.onload = () => {
-              img._dataUrl = img.preview;
-              img._width = 30;
-              img._height = 30;
-              resolve();
-            };
-          });
-        });
-
-        Promise.all(promises).then(() => {
-          autoTable(doc, {
-            head: [["Imagen", "Descripción", "Precio"]],
-            body: tableData,
-            startY: 20,
-            styles: { cellPadding: 5, minCellHeight: 35, fontSize: 10 },
-            headStyles: {
-              fillColor: [198, 239, 206],
-              textColor: 0,
-              fontStyle: 'bold',
-              halign: 'center',
-              valign: 'middle',
-            },
-            didDrawCell: data => {
-              if (data.column.index === 0 && data.cell.section === "body") {
-                const img = this.images[data.row.index];
-                const cellWidth = data.cell.width;
-                const cellHeight = data.cell.height;
-                const x = data.cell.x + (cellWidth - img._width) / 2;
-                const y = data.cell.y + (cellHeight - img._height) / 2;
-                doc.addImage(img._dataUrl, "JPEG", x, y, img._width, img._height);
-              }
-            },
-          });
-          doc.save("Catalogo " + fecha + ".pdf");
-        });
-
-      } else if (tipo === 'iluminacion') {
-        let yOffset = 30;
-
-        // Agregar título centrado
-        const titulo = "Catálogo Iluminación";
-        doc.setFontSize(18);
-        doc.setFont("helvetica", "bold");
-        doc.text(titulo, doc.internal.pageSize.width / 2, 20, { align: "center" });
-
-        // Línea horizontal debajo del título
-        doc.setLineWidth(0.5);
-        doc.line(20, 25, doc.internal.pageSize.width - 20, 25);
-
-        const promises = this.images.map(img => {
-          return new Promise(resolve => {
-            const image = new Image();
-            image.src = img.preview;
-            image.onload = () => {
-              img._dataUrl = img.preview;
-              img._width = 70;  // imagen más grande
-              img._height = 70;
-              resolve();
-            };
-          });
-        });
-
-        Promise.all(promises).then(() => {
-          this.images.forEach((img, index) => {
-            const imgX = index % 2 === 0 ? 20 : 100;
-            const textX = index % 2 === 0 ? 100 : 20;
-            const shadowOffset = 2;
-
-            // sombra de la imagen
-            doc.setDrawColor(200);
-            doc.setFillColor(240);
-            doc.rect(imgX + shadowOffset, yOffset + shadowOffset, img._width, img._height, "F");
-
-            // imagen
-            doc.addImage(img._dataUrl, "JPEG", imgX, yOffset, img._width, img._height);
-
-            // descripción
-            doc.setFontSize(12);
-            doc.setFont("helvetica", "normal");
-            const maxWidth = 80;
-            const textLines = doc.splitTextToSize(img.descripcion, maxWidth);
-            doc.text(textLines, textX, yOffset + 10);
-
-            yOffset += 90;
-            if (yOffset + 80 > doc.internal.pageSize.height) {
-              doc.addPage();
-              yOffset = 30;
-            }
-          });
-
-          doc.save("Catalogo_Iluminacion_" + fecha + ".pdf");
-        });
-      }
-    }
+      doc.save("Catalogo_Iluminacion_" + fecha + ".pdf");
+    });
   }
-};
+}
 </script>
+
 
 <style>
 body,
